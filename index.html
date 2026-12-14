@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Создание военно-морского флота при Петре I</title>
+<script>
+  const s1 = document.createElement('script');
+  s1.src = 'https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js';
+  document.head.appendChild(s1);
+  const s2 = document.createElement('script');
+  s2.src = 'https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js';
+  document.head.appendChild(s2);
+</script>
+<style>
+:root {
+  --bg-parchment: #f3ead8;
+  --bg-parchment-dark: #e6d7b9;
+  --sea-color: #d7e0dc;
+  --sea-border: #8fa39e;
+  --ink-primary: #2b2118;
+  --ink-secondary: #5c4938;
+  --accent-red: #8b261d;
+  --accent-gold: #b08238;
+  --accent-green: #2c5e4f;
+  --border-ink: rgba(43, 33, 24, 0.25);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  background-color: var(--bg-parchment);
+  background-image: radial-gradient(circle at 50% 50%, rgba(255,255,255,0.35) 0%, rgba(189,166,128,0.3) 100%);
+  color: var(--ink-primary);
+  font-family: 'Lora', serif;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+header {
+  padding: 14px 32px;
+  border-bottom: 1px solid var(--border-ink);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: rgba(243, 234, 216, 0.95);
+}
+header h1 { font-family: 'Cormorant Garamond', serif; font-size: 26px; font-weight: 700; }
+header p { font-size: 13px; color: var(--ink-secondary); font-style: italic; }
+.legend { display: flex; gap: 18px; font-size: 13px; color: var(--ink-secondary); }
+.legend-item { display: flex; align-items: center; gap: 6px; }
+.legend-dot { width: 11px; height: 11px; border-radius: 50%; display: inline-block; }
+main { flex: 1; display: flex; overflow: hidden; }
+#map-container {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+}
+svg#historical-map {
+  width: 100%;
+  height: 100%;
+  display: block;
+  background-color: #cddad6;
+}
+.sea-shape { fill: var(--sea-color); stroke: var(--sea-border); stroke-width: 1.5; }
+.river-line { fill: none; stroke: var(--sea-border); stroke-width: 1.8; stroke-linecap: round; }
+.sea-label { font-family: 'Cormorant Garamond', serif; font-style: italic; fill: #516b65; font-size: 15px; letter-spacing: 2px; pointer-events: none; user-select: none; }
+.route-path { fill: none; stroke: var(--accent-red); stroke-width: 2; stroke-dasharray: 5, 5; opacity: 0; transition: opacity 0.5s ease; }
+.route-path.visible { opacity: 0.75; }
+.map-pin { cursor: pointer; opacity: 0; pointer-events: none; transition: opacity 0.4s ease; }
+.map-pin.visible { opacity: 1; pointer-events: all; }
+.map-pin:hover .pin-circle { transform: scale(1.25); }
+.pin-circle { transition: transform 0.2s ease; transform-box: fill-box; transform-origin: center; stroke: var(--bg-parchment); stroke-width: 2; }
+.pin-pulse { fill: none; stroke: var(--accent-red); stroke-width: 2; opacity: 0; transform-box: fill-box; transform-origin: center; }
+.map-pin.current-year .pin-pulse { animation: pulse 2s infinite; }
+@keyframes pulse { 0% { transform: scale(1); opacity: 0.8; } 100% { transform: scale(2.4); opacity: 0; } }
+.pin-label {
+  font-family: 'Lora', serif;
+  font-size: 11px;
+  font-weight: 600;
+  fill: var(--ink-primary);
+  pointer-events: none;
+  text-shadow: 0 1px 2px var(--bg-parchment), 0 -1px 2px var(--bg-parchment), 1px 0 2px var(--bg-parchment), -1px 0 2px var(--bg-parchment);
+}
+.geo-sea {
+  font-family: 'Cormorant Garamond', serif;
+  font-style: italic;
+  fill: #46615b;
+  font-size: 14px;
+  letter-spacing: 2px;
+  pointer-events: none;
+  user-select: none;
+}
+.geo-country {
+  font-family: 'Cormorant Garamond', serif;
+  font-weight: 700;
+  fill: rgba(92, 73, 56, 0.55);
+  font-size: 13px;
+  letter-spacing: 3px;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 0.3s ease;
+}
+.geo-country.small-country {
+  opacity: 0;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+}
+
+aside#info-panel {
+  width: 360px;
+  background: var(--bg-parchment-dark);
+  border-left: 1px solid var(--border-ink);
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  overflow-y: auto;
+}
+.panel-badge { display: inline-block; padding: 3px 9px; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; border: 1px solid var(--ink-secondary); color: var(--ink-secondary); margin-bottom: 10px; }
+.panel-year { font-family: 'Cormorant Garamond', serif; font-size: 21px; font-weight: 700; color: var(--accent-red); margin-bottom: 4px; }
+.panel-title { font-family: 'Cormorant Garamond', serif; font-size: 26px; font-weight: 700; line-height: 1.2; margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--border-ink); }
+.quiz-box {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--border-ink);
+}
+.quiz-title {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: var(--accent-red);
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.quiz-question {
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 10px;
+  line-height: 1.4;
+}
+.quiz-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.quiz-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13.5px;
+  cursor: pointer;
+  padding: 5px 8px;
+  background: rgba(243, 234, 216, 0.6);
+  border: 1px solid var(--border-ink);
+}
+.quiz-option:hover {
+  background: var(--bg-parchment);
+}
+.quiz-feedback {
+  margin-top: 10px;
+  padding: 8px 10px;
+  font-size: 13px;
+  line-height: 1.45;
+  display: none;
+  border-left: 3px solid var(--accent-green);
+  background: rgba(243, 234, 216, 0.85);
+}
+
+.panel-text { font-size: 14.5px; line-height: 1.6; }
+.panel-hint { margin-top: 20px; padding-top: 14px; border-top: 1px dashed var(--border-ink); font-size: 12.5px; color: var(--ink-secondary); font-style: italic; }
+footer.timeline-bar {
+  background: var(--bg-parchment-dark);
+  border-top: 1px solid var(--border-ink);
+  padding: 14px 32px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.timeline-header { display: flex; justify-content: space-between; align-items: center; }
+.timeline-current { font-family: 'Cormorant Garamond', serif; font-size: 22px; font-weight: 700; }
+.timeline-current span { color: var(--accent-red); }
+.timeline-controls { display: flex; align-items: center; gap: 14px; }
+button.nav-btn { background: var(--bg-parchment); border: 1px solid var(--ink-primary); color: var(--ink-primary); padding: 5px 12px; font-family: 'Lora', serif; font-size: 13px; cursor: pointer; }
+button.nav-btn:hover { background: var(--ink-primary); color: var(--bg-parchment); }
+input[type="range"] { -webkit-appearance: none; width: 100%; background: transparent; cursor: pointer; }
+input[type="range"]::-webkit-slider-runnable-track { width: 100%; height: 6px; background: rgba(43,33,24,0.2); border: 1px solid var(--border-ink); }
+input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; height: 20px; width: 13px; background: var(--accent-red); border: 1px solid var(--bg-parchment); margin-top: -8px; }
+.timeline-ticks { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--ink-secondary); }
+@media (max-width: 900px) {
+  body { height: auto; overflow: auto; }
+  main { flex-direction: column; }
+  aside#info-panel { width: 100%; border-left: none; border-top: 1px solid var(--border-ink); }
+  header { flex-direction: column; align-items: flex-start; gap: 8px; }
+}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Создание военно-морского флота при Петре I</h1>
+    <p>Интерактивная историческая карта (1693–1723 гг.)</p>
+  </div>
+  <div class="legend">
+    <div class="legend-item"><span class="legend-dot" style="background: var(--accent-green);"></span> Верфи и базы</div>
+    <div class="legend-item"><span class="legend-dot" style="background: var(--accent-red);"></span> Походы и сражения</div>
+    <div class="legend-item"><span class="legend-dot" style="background: var(--accent-gold);"></span> Указы и школы</div>
+  </div>
+</header>
+<main>
+<div id="map-container">
+<svg id="historical-map" viewBox="0 0 900 650" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+   <defs>
+    <pattern id="atlas-grid" width="80" height="80" patternUnits="userSpaceOnUse">
+      <path d="M 80 0 L 0 0 0 80" fill="none" stroke="rgba(43, 33, 24, 0.08)" stroke-width="1" stroke-dasharray="3,3"/>
+    </pattern>
+  </defs>
+  <g id="viewport">
+    <g id="countries-layer"></g>
+    <g id="geo-labels-layer"></g>
+    <rect x="-1000" y="-1000" width="3000" height="3000" fill="url(#atlas-grid)" pointer-events="none" />
+    <g id="routes-layer"></g>
+    <g id="pins-layer"></g>
+  </g>
+</svg>
+ <div style="position: absolute; bottom: 20px; left: 20px; pointer-events: none; z-index: 5;">
+  <svg width="72" height="72" viewBox="-40 -45 80 85" xmlns="http://www.w3.org/2000/svg">
+    <circle cx="0" cy="0" r="30" fill="#f3ead8" fill-opacity="0.88" stroke="#5c4938" stroke-width="0.8" stroke-dasharray="2,2"/>
+    <circle cx="0" cy="0" r="24" fill="none" stroke="#2b2118" stroke-width="1"/>
+    <polygon points="0,-28 5,-5 28,0 5,5 0,28 -5,5 -28,0 -5,-5" fill="none" stroke="#2b2118" stroke-width="1"/>
+    <polygon points="0,-28 5,-5 0,0" fill="#8b261d"/>
+    <polygon points="0,28 -5,5 0,0" fill="#2b2118"/>
+    <text x="0" y="-33" text-anchor="middle" font-size="12" font-weight="bold" fill="#8b261d">N</text>
+  </svg>
+</div>
+  </div>
+  <aside id="info-panel">
+    <div>
+      <span class="panel-badge" id="panel-category">Обзор эпохи</span>
+      <div class="panel-year" id="panel-year">1693–1723 гг.</div>
+      <h2 class="panel-title" id="panel-title">От первых верфей к морской державе</h2>
+      <p class="panel-text" id="panel-text">До Петра I на Руси веками ходили по морям и рекам поморы, купцы и монастыри, однако регулярной военной силы на воде не существовало. Передвигайте ползунок времени внизу экрана, чтобы проследить, как Россия шаг за шагом строила верфи, обучала моряков и завоевывала выход к морям.</p>
+      <div id="quiz-box" class="quiz-box" style="display: none;">
+  <div class="quiz-title">Проверь себя:</div>
+  <div id="quiz-question" class="quiz-question"></div>
+  <div id="quiz-options" class="quiz-options"></div>
+  <button id="quiz-btn" class="nav-btn" style="margin-top: 10px; width: 100%;">Проверить ответ</button>
+  <div id="quiz-feedback" class="quiz-feedback"></div>
+</div>
+
+    </div>
+    <div class="panel-hint">Нажмите на любую появившуюся точку на карте, чтобы прочитать подробную историческую справку.</div>
+  </aside>
+</main>
+<footer class="timeline-bar">
+  <div class="timeline-header">
+    <div class="timeline-current">Период: 1693 — <span id="current-year-display">1696</span> гг.</div>
+    <div class="timeline-controls">
+      <button class="nav-btn" id="btn-prev">← Назад</button>
+      <button class="nav-btn" id="btn-next">Вперёд →</button>
+    </div>
+  </div>
+  <input type="range" id="year-slider" min="1693" max="1723" value="1696" step="1">
+  <div class="timeline-ticks">
+    <span>1693 (Архангельск)</span>
+    <span>1696 (Азов)</span>
+    <span>1702 (Ладога)</span>
+    <span>1704 (Петербург)</span>
+    <span>1714 (Гангут)</span>
+    <span>1720 (Устав и Гренгам)</span>
+    <span>1723 (Каспий)</span>
+  </div>
+</footer>
+<script>
+const eventsData = [
+  {
+    id: 'arkhangelsk', year: 1693, title: 'Архангельск: яхта «Святой Пётр»', category: 'Верфи и базы', type: 'shipyard', lon: 40.54, lat: 64.54, ox: 12, oy: 4,
+    text: 'Ещё до официального решения Боярской думы Пётр I осознал необходимость выхода к морю и распорядился начать строительство военных судов в Архангельске — единственном на тот момент морском порту России. На Соломбальской верфи в 1693 году по голландскому образцу была построена 12-пушечная адмиральская яхта «Святой Пётр», на которой молодой царь впервые вышел в Белое море. Здесь же заложили основы организации казённого судостроения на Русском Севере.',
+    q: 'Какой корабль стал одним из первых военных судов, построенных по приказу Петра I в Архангельске в 1693 году?',
+    opts: ['Линейный корабль «Гото Предестинация»', '12-пушечная яхта «Святой Пётр»', 'Фрегат «Штандарт»'],
+    ans: 1,
+    exp: 'Верно! В 1693 году в Архангельске построили 12-пушечную адмиральскую яхту «Святой Пётр» по голландскому образцу.'
+  },
+  {
+    id: 'voronezh', year: 1696, title: 'Воронежское адмиралтейство', category: 'Верфи и базы', type: 'shipyard', lon: 39.20, lat: 51.67, ox: 12, oy: 4, routeTo: 'azov',
+    text: 'Первый Азовский поход 1695 года завершился неудачей именно из-за отсутствия флота: турецкий гарнизон беспрепятственно получал подкрепления и продовольствие по морю. Зимой 1695–1696 годов Пётр I развернул грандиозную стройку на реке Воронеж, богатой дубовыми лесами. Сюда согнали тысячи плотников, кузнецов и солдат: за одну зиму были построены 2 крупных парусных корабля («Апостол Пётр» и «Апостол Павел»), 23 галеры, 4 брандера и более тысячи транспортных стругов.',
+    q: 'Почему первый поход русской армии на крепость Азов в 1695 году закончился неудачей?',
+    opts: ['Из-за нехватки сухопутной артиллерии', 'Из-за отсутствия флота для блокады крепости с моря', 'Из-за сильного шторма в устье Дона'],
+    ans: 1,
+    exp: 'Точно! Без военного флота русские войска не могли перекрыть подвоз припасов и подкреплений туркам со стороны Азовского моря.'
+  },
+  {
+    id: 'azov', year: 1696, title: 'Взятие Азова и указ Боярской думы', category: 'Походы и сражения', type: 'battle', lon: 39.42, lat: 47.11, ox: 12, oy: 5,
+    text: 'Весной 1696 года свежепостроенная Азовская флотилия спустилась вниз по Дону и наглухо перекрыла турецкой крепости выход к морю. Отрезанный от снабжения и подвергнутый плотному обстрелу гарнизон Азова капитулировал в июле 1696 года. Вдохновлённая этим триумфом Боярская дума по настоянию царя 20 октября 1696 года приняла исторический приговор: «Морским судам быть» — эта дата считается днём рождения регулярного Российского военно-морского флота.',
+    q: 'Какая дата официально считается днём рождения регулярного Российского военно-морского флота?',
+    opts: ['20 октября 1696 года', '5 ноября 1704 года', '27 июля 1714 года'],
+    ans: 0,
+    exp: 'Правильно! 20 октября 1696 года Боярская дума приняла историческое решение: «Морским судам быть».'
+  },
+  {
+    id: 'moscow_school', year: 1701, title: 'Навигацкая школа в Москве', category: 'Указы и школы', type: 'reform', lon: 37.62, lat: 55.75, ox: 12, oy: 4,
+    text: 'Строительство кораблей требовало не только леса и верфей, но и собственных грамотных моряков: штурманов, артиллеристов, инженеров и корабельных мастеров. В январе 1701 года в Москве в Сухаревой башне была открыта Школа математических и навигацких наук. Позже на её базе в Петербурге создали Морскую академию. Это позволило России быстро подготовить национальные офицерские кадры и избавиться от полной зависимости от наёмных иностранных капитанов.',
+    q: 'В каком здании Москвы в 1701 году разместилась знаменитая Навигацкая школа?',
+    opts: ['В Грановитой палате Кремля', 'В Сухаревой башне', 'В здании Славяно-греко-латинской академии'],
+    ans: 1,
+    exp: 'Верно! Школа математических и навигацких наук размещалась в Сухаревой башне, на крыше которой оборудовали первую в России обсерваторию.'
+  },
+  {
+    id: 'ladoga', year: 1702, title: 'Приладожские верфи (Сясь, Свирь, Олонец)', category: 'Верфи и базы', type: 'shipyard', lon: 32.56, lat: 60.13, ox: 14, oy: 4,
+    text: 'С началом Северной войны за выход к Балтике центр кораблестроения переместился на северо-запад. В 1702–1703 годах на реках, впадающих в Ладожское озеро, были основаны Сясьская, Олонецкая (Лодейнопольская) и Новоладожская верфи. Выбор места оказался идеальным: по берегам росли первоклассные корабельные сосны и дубы, а местные жители издавна владели плотницким ремеслом. Только Сясьская верфь построила 48 боевых и транспортных судов, а на Олонецкой верфи спустили на воду первый балтийский фрегат «Штандарт».',
+    q: 'Какой знаменитый первый фрегат Балтийского флота был спущен на воду на Олонецкой верфи в 1703 году?',
+    opts: ['«Ингерманландия»', '«Штандарт»', '«Полтава»'],
+    ans: 1,
+    exp: 'Правильно! 28-пушечный фрегат «Штандарт» стал первенцем Балтийского флота, причём в его проектировании и постройке участвовал сам Пётр I.'
+  },
+  {
+    id: 'spb_kronstadt', year: 1704, title: 'Адмиралтейство и крепость Кронштадт', category: 'Верфи и базы', type: 'shipyard', lon: 30.31, lat: 59.94, ox: 12, oy: 12, routeTo: 'gangut',
+    text: 'После освобождения устья Невы и основания Санкт-Петербурга 5 ноября 1704 года на левом берегу реки было заложено Главное Адмиралтейство. Оно объединило в себе крупнейшую судостроительную верфь, склады, мастерские и управление всем флотом страны. Одновременно для защиты новой столицы и верфей от шведских эскадр на острове Котлин в Финском заливе в рекордные сроки возвели морской форт Кроншлот и мощную крепость Кронштадт, ставшую главной базой Балтийского флота.',
+    q: 'На каком острове в Финском заливе была возведена морская крепость Кронштадт для защиты Петербурга?',
+    opts: ['На острове Эзель', 'На острове Котлин', 'На Заячьем острове'],
+    ans: 1,
+    exp: 'Верно! Крепость Кронштадт и форт Кроншлот на острове Котлин надёжно закрыли морской фарватер к Санкт-Петербургу.'
+  },
+    {
+    id: 'gangut', year: 1714, title: 'Сражение у мыса Гангут', category: 'Походы и сражения', type: 'battle', lon: 22.95, lat: 59.82, ox: -85, oy: 18,
+    text: 'Первая в истории России крупная морская победа регулярного флота, одержанная 27 июля (7 августа) 1714 года. Воспользовавшись полным штилем, обездвижившим тяжёлые шведские линейные корабли, маневренный русский гребной флот (99 галер и скампавей) под личным командованием Петра I и адмирала Фёдора Апраксина обошёл вражескую эскадру, окружил отряд контр-адмирала Нильса Эреншёльда и после упорного боя взял все 10 шведских кораблей на абордаж.',
+    q: 'Какое природное условие помогло русскому гребному флоту победить тяжёлые шведские парусники при Гангуте?',
+    opts: ['Густой утренний туман', 'Полное безветрие (штиль)', 'Внезапный ледоход в заливе'],
+    ans: 1,
+    exp: 'Верно! В полный штиль тяжёлые шведские парусные корабли потеряли ход и маневренность, чем блестяще воспользовались русские галеры на вёслах.'
+  },
+  {
+    id: 'ezel', year: 1719, title: 'Бой у острова Эзель', category: 'Походы и сражения', type: 'battle', lon: 22.25, lat: 58.35, ox: 14, oy: 4,
+    text: 'Если при Гангуте победу одержал гребной флот в абордажном бою, то 24 мая 1719 года у острова Эзель (Сааремаа) свою зрелость доказал уже молодой российский парусный флот. Отряд из 6 линейных кораблей и 1 шнявы под командованием капитана 2-го ранга Наума Сенявина настиг шведскую эскадру и в открытом морском бою точным артиллерийским огнём заставил сдаться три вражеских корабля без абордажа.',
+    q: 'Чем Эзельский бой 1719 года принципиально отличался от Гангутского сражения?',
+    opts: ['Победа была одержана парусными кораблями в артиллерийском бою без абордажа', 'В бою впервые участвовали подводные лодки', 'Сражение проходило ночью при свете факелов'],
+    ans: 0,
+    exp: 'Точно! Эзельский бой стал первой победой российского парусного флота в открытом море за счёт артиллерийской выучки и тактики.'
+  },
+  {
+    id: 'grengam', year: 1720, title: 'Битва при острове Гренгам', category: 'Походы и сражения', type: 'battle', lon: 20.05, lat: 60.03,ox: -145, oy: -12,
+    text: 'Заключительное крупное морское сражение Северной войны, произошедшее 27 июля (7 августа) 1720 года в Аландских шхерах у острова Гренгам. Гребной флот генерала Михаила Голицына заманил превосходящую шведскую парусную эскадру на мелководье узкого пролива, где шведские корабли лишились свободы манёвра, и захватил четыре вражеских фрегата. Морские победы и десанты на шведское побережье вынудили Швецию подписать Ништадтский мир 1721 года.',
+    q: 'К какому главному внешнеполитическому итогу привели победы при Гангуте, Эзеле и Гренгаме?',
+    opts: ['К подписанию Ништадтского мирного договора 1721 года', 'К заключению Вечного мира с Польшей', 'К присоединению Крыма'],
+    ans: 0,
+    exp: 'Верно! Господство русского флота на Балтике вынудило Швецию пойти на Ништадтский мир, закрепивший за Россией выход к Балтийскому морю.'
+  },
+  {
+    id: 'ustav', year: 1720, title: 'Издание «Книги Устава морского»', category: 'Указы и школы', type: 'reform', lon: 29.76, lat: 60.00, ox: -60, oy: -14,
+    text: 'В 1720 году был издан фундаментальный свод законов российского флота — «Книга Устав морской о всём, что касается доброму управлению в бытности флота на море». Пётр I лично написал предисловие и отредактировал многие статьи, обобщив лучший европейский и собственный боевой опыт. Устав строго регламентировал обязанности каждого чина от адмирала до матроса, правила корабельной службы, тактику боя и воинскую дисциплину.',
+    q: 'Кто лично участвовал в написании предисловия и редактировании «Книги Устава морского» 1720 года?',
+    opts: ['Адмирал Фёдор Апраксин', 'Сам царь Пётр I', 'Феофан Прокопович'],
+    ans: 1,
+    exp: 'Правильно! Пётр I лично работал над текстом Морского устава, заложив в него основы организации и дисциплины флота на столетия вперёд.'
+  },
+  {
+    id: 'caspian', year: 1722, title: 'Персидский поход и Каспийская флотилия', category: 'Походы и сражения', type: 'battle', lon: 48.29, lat: 42.06, ox: -145, oy: 4, routeFrom: { lon: 48.04, lat: 46.35 },
+    text: 'Сразу после окончания Северной войны в 1722–1723 годах Пётр I предпринял Персидский поход для утверждения влияния России на Каспии и защиты торговых путей. В Астрахани и Казани была оперативно создана Каспийская флотилия из парусных и гребных судов. Корабли быстро перебрасывали пехоту, конницу и осадную артиллерию вдоль западного берега моря, что позволило без затяжных осад занять стратегические крепости Дербент и Баку.',
+    q: 'Какие два ключевых приморских города были заняты при поддержке Каспийской флотилии в 1722–1723 годах?',
+    opts: ['Азов и Таганрог', 'Дербент и Баку', 'Выборг и Ревель'],
+    ans: 1,
+    exp: 'Верно! Поддержка Каспийской флотилии обеспечила быстрое взятие Дербента и Баку в ходе Персидского похода.'
+  }
+];
+const geoLabels = [
+  { text: 'Белое море', lon: 37.5, lat: 65.8, type: 'sea' },
+  { text: 'Балтийское море', lon: 18.2, lat: 56.8, type: 'sea', rotate: -42 },
+  { text: 'Чёрное море', lon: 34.0, lat: 43.3, type: 'sea' },
+  { text: 'Азовское м.', lon: 36.8, lat: 46.1, type: 'sea', small: true },
+  { text: 'Каспийское море', lon: 50.8, lat: 41.5, type: 'sea', rotate: 72 },
+  { text: 'РОССИЙСКОЕ ЦАРСТВО', lon: 43.5, lat: 57.5, type: 'country', small: false },
+  { text: 'ШВЕЦИЯ', lon: 15.2, lat: 63.2, type: 'country', small: false },
+  { text: 'РЕЧЬ ПОСПОЛИТАЯ', lon: 23.5, lat: 52.2, type: 'country', small: false },
+  { text: 'ОСМАНСКАЯ ИМПЕРИЯ', lon: 34.8, lat: 39.2, type: 'country', small: false },
+  { text: 'НОРВЕГИЯ', lon: 9.2, lat: 61.5, type: 'country', small: true },
+  { text: 'ДАНИЯ', lon: 9.5, lat: 56.0, type: 'country', small: true },
+  { text: 'ПРУССИЯ', lon: 19.5, lat: 54.1, type: 'country', small: true },
+  { text: 'ПЕРСИЯ', lon: 52.5, lat: 35.5, type: 'country', small: true }
+];
+
+const colors = { shipyard: '#2c5e4f', battle: '#8b261d', reform: '#b08238' };
+const ns = 'http://www.w3.org/2000/svg';
+const slider = document.getElementById('year-slider');
+const yearDisplay = document.getElementById('current-year-display');
+const panelCategory = document.getElementById('panel-category');
+const panelYear = document.getElementById('panel-year');
+const panelTitle = document.getElementById('panel-title');
+const panelText = document.getElementById('panel-text');
+const quizBox = document.getElementById('quiz-box');
+const quizQuestion = document.getElementById('quiz-question');
+const quizOptions = document.getElementById('quiz-options');
+const quizBtn = document.getElementById('quiz-btn');
+const quizFeedback = document.getElementById('quiz-feedback');
+let currentQuizEvent = null;
+
+function selectEvent(ev) {
+  currentQuizEvent = ev;
+  panelCategory.textContent = ev.category;
+  panelYear.textContent = ev.year + ' год';
+  panelTitle.textContent = ev.title;
+  panelText.textContent = ev.text;
+
+  if (ev.q) {
+    quizBox.style.display = 'block';
+    quizQuestion.textContent = ev.q;
+    quizOptions.innerHTML = '';
+    quizFeedback.style.display = 'none';
+    ev.opts.forEach((optText, idx) => {
+      const label = document.createElement('label');
+      label.className = 'quiz-option';
+      const radio = document.createElement('input');
+      radio.type = 'radio';
+      radio.name = 'quiz-radio';
+      radio.value = idx;
+      const span = document.createElement('span');
+      span.textContent = optText;
+      label.append(radio, span);
+      quizOptions.appendChild(label);
+    });
+  } else {
+    quizBox.style.display = 'none';
+  }
+}
+
+quizBtn.addEventListener('click', () => {
+  if (!currentQuizEvent) return;
+  const selected = document.querySelector('input[name="quiz-radio"]:checked');
+  quizFeedback.style.display = 'block';
+  if (!selected) {
+    quizFeedback.style.borderLeftColor = '#b08238';
+    quizFeedback.textContent = 'Выберите один из вариантов ответа выше.';
+    return;
+  }
+  const val = parseInt(selected.value, 10);
+  if (val === currentQuizEvent.ans) {
+    quizFeedback.style.borderLeftColor = '#2c5e4f';
+    quizFeedback.textContent = currentQuizEvent.exp;
+  } else {
+    quizFeedback.style.borderLeftColor = '#8b261d';
+    quizFeedback.textContent = 'Не совсем так. Попробуйте ещё раз или перечитайте справку выше!';
+  }
+});
+
+function setupZoom() {
+  if (!window.d3) { setTimeout(setupZoom, 100); return; }
+  const svg = d3.select('#historical-map');
+  const viewport = d3.select('#viewport');
+  const zoom = d3.zoom()
+    .scaleExtent([1, 6])
+    .translateExtent([[-200, -150], [1100, 800]])
+    .on('zoom', (event) => {
+      viewport.attr('transform', event.transform);
+      const k = event.transform.k;
+      d3.selectAll('.pin-circle, .pin-pulse').attr('r', 7.5 / Math.sqrt(k));
+      d3.selectAll('.pin-label').style('font-size', (11 / Math.sqrt(k)) + 'px');
+      d3.selectAll('.geo-sea').style('font-size', (14 / Math.sqrt(k)) + 'px');
+      d3.selectAll('.geo-country:not(.small-country)').style('font-size', (13 / Math.sqrt(k)) + 'px');
+      d3.selectAll('.small-country')
+        .style('opacity', k > 1.6 ? Math.min(1, (k - 1.6) * 1.5) : 0)
+        .style('font-size', (11 / Math.sqrt(k)) + 'px');
+    });
+  svg.call(zoom);
+}
+setupZoom();
+function initRealMap() {
+  if (!window.d3 || !window.topojson) { setTimeout(initRealMap, 100); return; }
+  const projection = d3.geoMercator().center([37, 54.5]).scale(780).translate([450, 330]);
+  const pathGenerator = d3.geoPath().projection(projection);
+  const mapUrl = 'https://cdn.jsdelivr.net/npm/world-atlas@2/countries-50m.json';
+
+  fetch(mapUrl)
+    .then(res => res.json())
+    .then(world => {
+      const countries = topojson.feature(world, world.objects.countries).features;
+      d3.select('#countries-layer').selectAll('path')
+        .data(countries).enter().append('path')
+        .attr('d', pathGenerator)
+        .attr('fill', d => d.id === '643' ? '#efe2c6' : '#e4d5b7')
+        .attr('stroke', '#6e5844').attr('stroke-width', 0.9);
+
+      const geoLayer = document.getElementById('geo-labels-layer');
+      geoLabels.forEach(lbl => {
+        const [gx, gy] = projection([lbl.lon, lbl.lat]);
+        const t = document.createElementNS(ns, 'text');
+        t.setAttribute('x', gx); t.setAttribute('y', gy);
+        if (lbl.rotate) t.setAttribute('transform', 'rotate(' + lbl.rotate + ' ' + gx + ',' + gy + ')');
+        t.setAttribute('text-anchor', 'middle');
+        t.classList.add(lbl.type === 'sea' ? 'geo-sea' : 'geo-country');
+        if (lbl.small) t.classList.add('small-country');
+        t.textContent = lbl.text;
+        geoLayer.appendChild(t);
+      });
+
+      const routesLayer = document.getElementById('routes-layer');
+      const pinsLayer = document.getElementById('pins-layer');
+      eventsData.forEach(ev => {
+        const [x, y] = projection([ev.lon, ev.lat]);
+        ev.px = x; ev.py = y;
+      });
+
+      eventsData.forEach(ev => {
+        if (ev.routeTo) {
+          const target = eventsData.find(t => t.id === ev.routeTo);
+          if (target) {
+            const p = document.createElementNS(ns, 'path');
+            p.setAttribute('d', 'M ' + ev.px + ',' + ev.py + ' Q ' + ((ev.px + target.px)/2 + 15) + ',' + ((ev.py + target.py)/2) + ' ' + target.px + ',' + target.py);
+            p.classList.add('route-path'); p.id = 'route-' + ev.id;
+            routesLayer.appendChild(p);
+          }
+        }
+        if (ev.routeFrom) {
+          const [fx, fy] = projection([ev.routeFrom.lon, ev.routeFrom.lat]);
+          const p = document.createElementNS(ns, 'path');
+          p.setAttribute('d', 'M ' + fx + ',' + fy + ' Q ' + (fx - 15) + ',' + ((fy + ev.py)/2) + ' ' + ev.px + ',' + ev.py);
+          p.classList.add('route-path'); p.id = 'route-' + ev.id;
+          routesLayer.appendChild(p);
+        }
+
+        const g = document.createElementNS(ns, 'g');
+        g.classList.add('map-pin'); g.id = 'pin-' + ev.id;
+        const pulse = document.createElementNS(ns, 'circle');
+        pulse.setAttribute('cx', ev.px); pulse.setAttribute('cy', ev.py); pulse.setAttribute('r', '9');
+        pulse.classList.add('pin-pulse');
+        const circle = document.createElementNS(ns, 'circle');
+        circle.setAttribute('cx', ev.px); circle.setAttribute('cy', ev.py); circle.setAttribute('r', '7.5');
+        circle.setAttribute('fill', colors[ev.type]); circle.classList.add('pin-circle');
+        const text = document.createElementNS(ns, 'text');
+        text.setAttribute('x', ev.px + ev.ox); text.setAttribute('y', ev.py + ev.oy);
+        text.classList.add('pin-label');
+        text.textContent = ev.title.split(':')[0] + ' (' + ev.year + ')';
+        g.append(pulse, circle, text);
+        g.addEventListener('click', () => selectEvent(ev));
+        pinsLayer.appendChild(g);
+      });
+
+      updateMap(+slider.value);
+    });
+}
+
+function updateMap(yr) {
+  yearDisplay.textContent = yr;
+  let latest = null;
+  eventsData.forEach(ev => {
+    const el = document.getElementById('pin-' + ev.id);
+    if (!el) return;
+    const routeEl = document.getElementById('route-' + ev.id);
+    if (ev.year <= yr) {
+      el.classList.add('visible');
+      el.classList.toggle('current-year', ev.year === yr);
+      if (ev.year === yr) latest = ev;
+      if (routeEl) routeEl.classList.add('visible');
+    } else {
+      el.classList.remove('visible', 'current-year');
+      if (routeEl) routeEl.classList.remove('visible');
+    }
+  });
+  if (latest) selectEvent(latest);
+}
+
+slider.addEventListener('input', e => updateMap(+e.target.value));
+document.getElementById('btn-prev').addEventListener('click', () => { if (+slider.value > 1693) { slider.value--; updateMap(+slider.value); } });
+document.getElementById('btn-next').addEventListener('click', () => { if (+slider.value < 1723) { slider.value++; updateMap(+slider.value); } });
+initRealMap();
+</script>
+</body>
+</html>
